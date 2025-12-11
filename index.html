@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>자연상수 e의 탄생 시각화</title>
+    <style>
+        /* 기본 스타일 설정 */
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden; /* 스크롤 방지 */
+            background-color: #0f0f12; /* 짙은 배경 */
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            color: white;
+        }
+
+        /* 캔버스 스타일 */
+        canvas {
+            display: block;
+        }
+
+        /* 정보 패널 (왼쪽 상단) */
+        #info-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(20, 20, 25, 0.9);
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid #333;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            max-width: 350px;
+            pointer-events: none; /* 클릭 통과 방지 */
+        }
+
+        h1 {
+            font-size: 1.2rem;
+            margin: 0 0 10px 0;
+            color: #00ffcc;
+        }
+
+        .formula {
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 1.1rem;
+            background: #222;
+            padding: 8px;
+            border-radius: 6px;
+            text-align: center;
+            margin-bottom: 15px;
+            border: 1px solid #444;
+        }
+
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            font-size: 0.95rem;
+        }
+
+        .stat-label { color: #aaa; }
+        .stat-value { font-family: monospace; font-weight: bold; }
+        
+        .highlight { color: #ff4444; } /* e 값 강조 */
+
+        /* 컨트롤 버튼 (오른쪽 하단) */
+        #controls {
+            position: absolute;
+            bottom: 30px;
+            right: 30px;
+            pointer-events: auto;
+        }
+
+        button {
+            background-color: #00ffcc;
+            color: #000;
+            border: none;
+            padding: 12px 24px;
+            font-size: 1rem;
+            font-weight: bold;
+            border-radius: 30px;
+            cursor: pointer;
+            transition: transform 0.2s, background-color 0.2s;
+            box-shadow: 0 0 15px rgba(0, 255, 204, 0.3);
+        }
+
+        button:hover {
+            background-color: #fff;
+            transform: scale(1.05);
+        }
+
+        button:active {
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="info-panel">
+        <h1>자연상수(e)의 극한</h1>
+        <div class="formula">
+            Limit: (1 + 1/n)<sup>n</sup>
+        </div>
+        
+        <div class="stat-row">
+            <span class="stat-label">n (나눈 횟수):</span>
+            <span class="stat-value" id="val-n">1.0</span>
+        </div>
+        <div class="stat-row">
+            <span class="stat-label">현재 계산값:</span>
+            <span class="stat-value" id="val-current" style="color: #00ffcc;">2.0000000</span>
+        </div>
+        <div class="stat-row">
+            <span class="stat-label">목표값 (e):</span>
+            <span class="stat-value highlight">2.7182818</span>
+        </div>
+        <hr style="border-color: #333; margin: 10px 0;">
+        <div class="stat-row">
+            <span class="stat-label">오차 (Difference):</span>
+            <span class="stat-value" id="val-diff">0.7182818</span>
+        </div>
+        <p style="font-size: 0.8rem; color: #666; margin-top: 10px; line-height: 1.4;">
+            n이 커질수록 그래프가 붉은 점선(e)에 수렴하는 것을 확인해보세요. 이것이 연속 성장(복리)의 한계입니다.
+        </p>
+    </div>
+
+    <div id="controls">
+        <button onclick="restartSimulation()">다시 실행 ↺</button>
+    </div>
+
+    <canvas id="simCanvas"></canvas>
+
+    <script>
+        // 1. 캔버스 및 컨텍스트 설정
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // HTML 요소 가져오기 (값 업데이트용)
+        const elN = document.getElementById('val-n');
+        const elCurrent = document.getElementById('val-current');
+        const elDiff = document.getElementById('val-diff');
+
+        // 상태 변수
+        let width, height;
+        let n = 1;
+        const maxN = 150; // n을 어디까지 증가시킬 것인가
+        const speed = 0.3; // 애니메이션 속도
+        let animationId;
+        let points = [];
+        const E_REAL = Math.E;
+
+        // 2. 초기화 및 리사이즈 함수
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            // 리사이즈 시 화면이 깨지지 않게 다시 그리기만 호출 (애니메이션은 계속 진행)
+            if(points.length > 0) drawFrame(false); 
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        // 좌표 변환 함수 (수학적 값 -> 화면 픽셀)
+        function mapX(val) {
+            // 화면 왼쪽 50px 부터 오른쪽 50px 여백까지 사용
+            const padding = 50;
+            return padding + (val / maxN) * (width - 2 * padding);
+        }
+
+        function mapY(val) {
+            // Y축 범위: 1.0 ~ 3.0 (e가 2.718이므로 이 범위가 적절)
+            const minY = 1.0;
+            const maxY = 3.0;
+            const padding = 100; // 상하 여백
+            
+            // 캔버스 Y축은 아래로 갈수록 값이 커지므로 뒤집어줘야 함
+            return height - padding - ((val - minY) / (maxY - minY)) * (height - 2 * padding);
+        }
+
+        // 3. 그리기 로직
+        function drawGrid() {
+            ctx.clearRect(0, 0, width, height);
+
+            // 배경 그리드 라인 (0.5 단위)
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 1;
+            ctx.font = '12px monospace';
+            ctx.fillStyle = '#555';
+            ctx.textAlign = 'right';
+
+            for(let y = 1.0; y <= 3.0; y += 0.5) {
+                const py = mapY(y);
+                ctx.beginPath();
+                ctx.moveTo(50, py);
+                ctx.lineTo(width - 50, py);
+                ctx.stroke();
+                ctx.fillText(y.toFixed(1), 40, py + 4);
+            }
+
+            // --- 목표선 (e = 2.718...) ---
+            const yE = mapY(E_REAL);
+            ctx.beginPath();
+            ctx.strokeStyle = '#ff4444';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 5]); // 점선
+            ctx.moveTo(50, yE);
+            ctx.lineTo(width - 50, yE);
+            ctx.stroke();
+            ctx.setLineDash([]); // 점선 해제
+            
+            ctx.fillStyle = '#ff4444';
+            ctx.fillText("e ≈ 2.718", width - 60, yE - 10);
+        }
+
+        function drawFrame(update = true) {
+            // 배경 및 그리드 그리기
+            drawGrid();
+
+            // 계산 로직
+            if (update && n < maxN) {
+                n += speed;
+                const val = Math.pow(1 + 1/n, n);
+                points.push({ x: mapX(n), y: mapY(val) });
+
+                // UI 업데이트
+                elN.textContent = n.toFixed(1);
+                elCurrent.textContent = val.toFixed(7);
+                elDiff.textContent = (E_REAL - val).toFixed(7);
+            }
+
+            // --- 그래프 곡선 그리기 ---
+            if (points.length > 0) {
+                ctx.beginPath();
+                ctx.strokeStyle = '#00ffcc'; // 형광 민트
+                ctx.lineWidth = 4;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+
+                ctx.moveTo(points[0].x, points[0].y);
+                for (let i = 1; i < points.length; i++) {
+                    ctx.lineTo(points[i].x, points[i].y);
+                }
+                ctx.stroke();
+
+                // --- 현재 위치 점 찍기 ---
+                const lastP = points[points.length - 1];
+                
+                // 빛나는 효과 (Glow)
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = '#00ffcc';
+                
+                ctx.beginPath();
+                ctx.fillStyle = '#fff';
+                ctx.arc(lastP.x, lastP.y, 6, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // 쉐도우 초기화 (다른 요소에 영향 안 주게)
+                ctx.shadowBlur = 0;
+            }
+
+            // 반복
+            if (update && n < maxN) {
+                animationId = requestAnimationFrame(() => drawFrame(true));
+            } else if (n >= maxN) {
+                // 종료 시점
+                elN.textContent = "Inf (Max)";
+            }
+        }
+
+        // 4. 실행 및 재실행 제어
+        function restartSimulation() {
+            // 기존 애니메이션 멈춤
+            cancelAnimationFrame(animationId);
+            
+            // 변수 초기화
+            n = 1;
+            points = [];
+            
+            // 다시 시작
+            drawFrame(true);
+        }
+
+        // 최초 실행
+        restartSimulation();
+
+    </script>
+</body>
+</html>
